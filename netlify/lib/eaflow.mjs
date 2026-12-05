@@ -34,7 +34,9 @@ function statLine(players, home, away) {
   const avg = (l) => { const r = l.filter((p) => p.rating != null); return r.length ? (r.reduce((a, p) => a + p.rating, 0) / r.length).toFixed(1) : "–"; };
   const mom = players.find((p) => p.mom);
   const scorers = players.filter((p) => p.goals > 0).map((p) => `${p.name} ${p.goals}×`).join(", ");
-  return `👥 ${home}: **${by(home).length}** Spieler (Ø ${avg(by(home))}) · ${away}: **${by(away).length}** Spieler (Ø ${avg(by(away))})${scorers ? `\n⚽ ${scorers}` : ""}${mom ? `\n⭐ MOTM: ${mom.name}` : ""}`;
+  const h = by(home).length, a = by(away).length;
+  // Gesamtzahl vorne, dann je Team – damit klar ist: 11 + 11 = 22
+  return `👥 **${h + a} Spieler erfasst** – ${home}: ${h} (Ø ${avg(by(home))}) · ${away}: ${a} (Ø ${avg(by(away))})${h < 11 || a < 11 ? "\n-# Weniger als 11? Dann haben Computer-Spieler mitgespielt – EA zählt nur echte Spieler." : ""}${scorers ? `\n⚽ ${scorers}` : ""}${mom ? `\n⭐ MOTM: ${mom.name}` : ""}`;
 }
 
 // ---------- EA-Club eines Vereins verknüpfen ----------
