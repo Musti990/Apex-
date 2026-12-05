@@ -98,13 +98,26 @@ export async function currentCup() {
 }
 
 /** 📊 Team-Statistiken (All-Time) als Bild – aktualisiert sich bei neuen Teams, Logos, EA-IDs und nach jedem Cup */
+/** 📊 Team-Statistiken: ein Bild pro 10 Teams (Platz 1–10, 11–20, …), jedes als eigene Nachricht */
 export async function refreshTeamStats() {
-  const cfg = await getConfig(); if (!cfg.channels.teamstats) return;
-  const img = await (await import("./teamstatsgfx.mjs")).teamStatsImage(await getClubs(), await get("stats"));
+  const cfg = await getConfig(), ch = cfg.channels.teamstats; if (!ch) return;
+  const pages = await (await import("./teamstatsgfx.mjs")).teamStatsPages(await getClubs(), await get("stats"));
   const { editWithFile } = await import("./discord.mjs");
-  const p = await panels(), payload = { content: "📊 **Team-Statistiken · All-Time** – aktualisiert sich automatisch" };
-  const ok = p.teamstats ? await editWithFile(cfg.channels.teamstats, p.teamstats, payload, "team-statistiken.png", img) : null;
-  if (!ok) { const m = await sendWithFile(cfg.channels.teamstats, payload, "team-statistiken.png", img); if (m?.id) await savePanel("teamstats", m.id); }
+  const p = await panels();
+  const old = (Array.isArray(p.teamstats) ? p.teamstats : [p.teamstats]).filter(Boolean);
+  const ids = [];
+  let broken = false; // fehlt eine alte Nachricht, ab dort neu posten, damit die Reihenfolge stimmt
+  for (const [n, pg] of pages.entries()) {
+    const payload = { content: n === 0 ? `📊 **Team-Statistiken · All-Time** – Platz ${pg.from}–${pg.to} · aktualisiert sich automatisch` : `📊 **Platz ${pg.from}–${pg.to}**` };
+    const file = `team-statistiken-${pg.from}-${pg.to}.png`;
+    const ok = !broken && old[n] ? await editWithFile(ch, old[n], payload, file, pg.img) : null;
+    if (ok) { ids.push(old[n]); continue; }
+    if (!broken) { broken = true; for (const id of old.slice(n)) await deleteMessage(ch, id).catch(() => {}); }
+    const m = await sendWithFile(ch, payload, file, pg.img);
+    if (m?.id) ids.push(m.id);
+  }
+  if (!broken) for (const id of old.slice(pages.length)) await deleteMessage(ch, id).catch(() => {}); // weniger Seiten als vorher
+  await savePanel("teamstats", ids);
 }
 
 /** 🔗 EA-Verknüpfungen aller Teams (nur Staff, im Kanal EA-Status) */

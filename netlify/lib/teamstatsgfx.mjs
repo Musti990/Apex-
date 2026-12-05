@@ -9,12 +9,35 @@ const rr = (x, X, Y, w, h, r) => { x.beginPath(); x.roundRect(X, Y, w, h, r); };
 function fit(x, t, font, size, maxW, min = 12) { let s = size; do { x.font = font.replace("{s}", s); s--; } while (x.measureText(t).width > maxW && s > min); }
 const blank = { g: 0, s: 0, b: 0, cups: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0 };
 
-/** clubs: registrierte Teams, stats: Trophäen-Statistik ({ clubs: { Team: {g,s,b,cups,w,d,l,gf,ga} } }) */
-export async function teamStatsImage(clubs, stats) {
-  fonts();
+export const PER_PAGE = 10; // so viele Teams pro Bild (Platz 1–10, 11–20, …)
+
+/** Alle Teams sortiert (Titel, Finals, Platz 3, gespielt, Punkte, Tordifferenz, Name) */
+function sortedRows(clubs, stats) {
   const rows = Object.keys(clubs).map((name) => ({ name, c: clubs[name], x: { ...blank, ...(stats?.clubs?.[name] || {}) } }));
   const played = (r) => (r.x.w + r.x.d + r.x.l > 0 ? 1 : 0);
   rows.sort((a, b) => b.x.g - a.x.g || b.x.s - a.x.s || b.x.b - a.x.b || played(b) - played(a) || (b.x.w * 3 + b.x.d) - (a.x.w * 3 + a.x.d) || (b.x.gf - b.x.ga) - (a.x.gf - a.x.ga) || a.name.localeCompare(b.name, "de"));
+  return rows;
+}
+
+/** Mehrere Bilder: je PER_PAGE Teams (Platz 1–10, 11–20, …). Rückgabe: [{ from, to, img }] */
+export async function teamStatsPages(clubs, stats, per = PER_PAGE) {
+  fonts();
+  const all = sortedRows(clubs, stats);
+  const pages = [];
+  for (let i = 0; i < Math.max(1, all.length); i += per) pages.push({ from: i + 1, to: Math.min(i + per, all.length), img: await drawPage(all, i, per, stats) });
+  return pages;
+}
+
+/** Alt: ein einziges Bild mit allen Teams */
+export async function teamStatsImage(clubs, stats) {
+  fonts();
+  const all = sortedRows(clubs, stats);
+  return drawPage(all, 0, Math.max(1, all.length), stats);
+}
+
+async function drawPage(all, start, per, stats) {
+  const rows = all.slice(start, start + per);
+  const paged = per < all.length;
   const W = 1600, rowH = 58, top = 250, H = top + 50 + Math.max(1, rows.length) * rowH + 90;
   const c = createCanvas(W, H), x = c.getContext("2d");
   const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#07080c"); g.addColorStop(0.5, "#11131b"); g.addColorStop(1, "#050507"); x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -22,8 +45,14 @@ export async function teamStatsImage(clubs, stats) {
   try { const lg = await loadImage(path.join(assetDir(), "apex-logo.png")); x.shadowColor = ACC; x.shadowBlur = 16; x.drawImage(lg, 50, 30, 200, 200 * lg.height / lg.width); x.shadowBlur = 0; } catch {}
   x.textAlign = "center"; x.textBaseline = "middle";
   x.font = '84px "Bebas Neue"'; const tg = x.createLinearGradient(0, 50, 0, 130); tg.addColorStop(0, "#fff"); tg.addColorStop(1, "#ffb08a"); x.fillStyle = tg; x.shadowColor = "rgba(255,90,31,.5)"; x.shadowBlur = 20; x.fillText("TEAM-STATISTIKEN", W / 2 + 80, 92); x.shadowBlur = 0;
-  const linked = rows.filter((r) => r.c.eaId).length;
-  x.font = "700 20px Montserrat"; x.fillStyle = TEXT; x.fillText(`ALL-TIME · ${rows.length} ${rows.length === 1 ? "Team" : "Teams"} · ${stats?.cups || 0} ${stats?.cups === 1 ? "Cup" : "Cups"} gespielt · ${linked}/${rows.length} mit EA verknüpft`, W / 2 + 80, 150);
+  const linked = all.filter((r) => r.c.eaId).length;
+  if (paged) {
+    // Platz-Bereich groß in Akzentfarbe, darunter die Gesamtzahlen
+    x.font = '44px "Bebas Neue"'; x.fillStyle = ACC; x.fillText(`PLATZ ${start + 1} – ${start + rows.length}`, W / 2 + 80, 152);
+    x.font = "700 18px Montserrat"; x.fillStyle = MUTED; x.fillText(`ALL-TIME · ${all.length} Teams · ${stats?.cups || 0} ${stats?.cups === 1 ? "Cup" : "Cups"} gespielt · ${linked}/${all.length} mit EA verknüpft`, W / 2 + 80, 200);
+  } else {
+    x.font = "700 20px Montserrat"; x.fillStyle = TEXT; x.fillText(`ALL-TIME · ${all.length} ${all.length === 1 ? "Team" : "Teams"} · ${stats?.cups || 0} ${stats?.cups === 1 ? "Cup" : "Cups"} gespielt · ${linked}/${all.length} mit EA verknüpft`, W / 2 + 80, 150);
+  }
   // Kopfzeile
   const cols = [["#", 70], ["TEAM", 0], ["CUPS", 650], ["🥇", 740], ["🥈", 810], ["🥉", 880], ["SP", 970], ["S", 1040], ["U", 1100], ["N", 1160], ["TORE", 1250], ["TD", 1340], ["SIEG %", 1430], ["EA", 1520]];
   x.fillStyle = "rgba(255,90,31,.16)"; rr(x, 40, top, W - 80, 44, 8); x.fill();
@@ -31,9 +60,10 @@ export async function teamStatsImage(clubs, stats) {
   for (const [l, cx] of cols) { if (!cx) { x.textAlign = "left"; x.fillText(l, 175, top + 22); continue; } x.textAlign = "center"; if (["🥇", "🥈", "🥉"].includes(l)) { const col = { "🥇": GOLD, "🥈": "#d9dee8", "🥉": "#e08a4a" }[l]; x.fillStyle = col; x.beginPath(); x.arc(cx, top + 22, 9, 0, 7); x.fill(); x.fillStyle = "#ffb08a"; } else x.fillText(l, cx, top + 22); }
   let y = top + 52;
   if (!rows.length) { x.textAlign = "center"; x.font = "600 22px Montserrat"; x.fillStyle = MUTED; x.fillText("Noch keine Teams registriert.", W / 2, y + 30); }
-  for (const [k, r] of rows.entries()) {
+  for (const [j, r] of rows.entries()) {
+    const k = start + j; // Platz in der Gesamtliste
     const s = r.x, sp = s.w + s.d + s.l, td = s.gf - s.ga;
-    x.fillStyle = k % 2 ? "rgba(255,255,255,.03)" : "rgba(255,255,255,.065)"; rr(x, 40, y, W - 80, rowH - 6, 8); x.fill();
+    x.fillStyle = j % 2 ? "rgba(255,255,255,.03)" : "rgba(255,255,255,.065)"; rr(x, 40, y, W - 80, rowH - 6, 8); x.fill();
     if (k < 3 && s.g + s.s + s.b > 0) { x.fillStyle = [GOLD, "#d9dee8", "#e08a4a"][k]; x.fillRect(40, y + 6, 5, rowH - 18); }
     const cy = y + (rowH - 6) / 2;
     x.textAlign = "center"; x.font = '30px "Bebas Neue"'; x.fillStyle = "#fff"; x.fillText(String(k + 1), 70, cy + 2);
