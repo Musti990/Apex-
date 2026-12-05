@@ -483,7 +483,7 @@ export function resultPanel(t, g) {
         (t.status === "checkin" ? "_Los geht’s nach dem Check-in._" : r ? `**Spieltag ${r}**\n${ms.length ? ms.map((m) => matchLine(m)).join("\n") : "_spielfrei_"}` : "_Die Gruppenphase ist beendet._"),
       footer: { text: "Aktualisiert sich automatisch" },
     }],
-    components: open ? [row(btn("Ergebnis eintragen", "res_open", 1, { emoji: { name: "⚽" } }), btn("Größenvideo anfordern", "vid_req", 2, { emoji: { name: "📏" } }))] : [],
+    components: open ? [row(btn("Ergebnis eintragen", "res_open", 1, { emoji: { name: "⚽" } }), btn("Größenvideo anfordern", "vid_req", 2, { emoji: { name: "📏" } }), btn("Ergebnis bearbeiten (Turnierleitung)", "res_edit", 2, { emoji: { name: "✏️" } }))] : [],
   };
 }
 
@@ -515,7 +515,7 @@ export function koResultPanel(t) {
         (open ? `**${title}**\n${cur.map((m) => `\`${lbl(m)}\` ${matchLine(m, false)}`).join("\n")}` : t.status === "fertig" ? "_Das Turnier ist beendet._" : t.status === "vorbei" ? "_Diese Runde ist beendet – die nächste Runde steht weiter unten._" : "_Die K.-o.-Phase hat noch nicht begonnen._"),
       footer: { text: "Aktualisiert sich automatisch" },
     }],
-    components: open ? [row(btn("Ergebnis eintragen", "res_open", 1, { emoji: { name: "⚽" } }), btn("Größenvideo anfordern", "vid_req", 2, { emoji: { name: "📏" } }))] : [],
+    components: open ? [row(btn("Ergebnis eintragen", "res_open", 1, { emoji: { name: "⚽" } }), btn("Größenvideo anfordern", "vid_req", 2, { emoji: { name: "📏" } }), btn("Ergebnis bearbeiten (Turnierleitung)", "res_edit", 2, { emoji: { name: "✏️" } }))] : [],
   };
 }
 

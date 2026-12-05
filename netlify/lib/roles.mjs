@@ -6,9 +6,9 @@ import { addRole, removeRole } from "./discord.mjs";
 const KEY = "rolequeue";
 
 /**
- * Turnier-Rollen (Gruppen, K.-o.-Runden, „KO Phase“) werden nur noch VERGEBEN, nie entfernt.
+ * Turnier-Rollen (Gruppen, K.-o.-Runden, „KO Phase“) werden WÄHREND des Cups nur VERGEBEN, nie entfernt.
  * Grund: Das Entfernen vieler Rollen auf einmal löst Discord-Rate-Limits aus und hält dann
- * das Vergeben der K.-o.-Rollen auf. Alte Turnier-Rollen entfernt das Team bei Bedarf von Hand.
+ * das Vergeben der K.-o.-Rollen auf. Entfernt werden sie erst NACH dem Cup (Aufträge mit force: true).
  * Wieder einschalten (alte Verhalten): Umgebungsvariable CUP_ROLES_REMOVE=1
  */
 async function cupRoleIds() {
@@ -21,7 +21,7 @@ async function cupRoleIds() {
 export async function enqueue(ops) {
   const keep = await cupRoleIds();
   const clean = ops
-    .map((o) => ({ u: o.u, add: (o.add || []).filter(Boolean), rem: (o.rem || []).filter((r) => r && !keep.has(r)), why: o.why || "Apex Arena" }))
+    .map((o) => ({ u: o.u, add: (o.add || []).filter(Boolean), rem: (o.rem || []).filter((r) => r && (o.force || !keep.has(r))), why: o.why || "Apex Arena", ...(o.force ? { force: true } : {}) }))
     .filter((o) => o.u && (o.add.length || o.rem.length));
   if (!clean.length) return;
   await mutate(KEY, (q) => {
@@ -53,7 +53,7 @@ export async function processQueue(budgetMs = 8000) {
     let ok = true;
     const keep = await cupRoleIds(); // auch ältere Aufträge in der Warteschlange: Turnier-Rollen nicht entfernen
     for (const r of op.add) if (!(await addRole(op.u, r, op.why))) ok = false;
-    for (const r of op.rem) if (!keep.has(r) && !(await removeRole(op.u, r, op.why))) ok = false;
+    for (const r of op.rem) if ((op.force || !keep.has(r)) && !(await removeRole(op.u, r, op.why))) ok = false;
     await mutate(KEY, (list) => {
       const i = list.findIndex((x) => x.id === op.id);
       if (i < 0) return;

@@ -38,7 +38,7 @@ export function adminPanel(t, cups = []) {
         "",
         "**🏆 Cup** – Neuer Cup · Anmeldeschluss · Check-in beenden · Abbrechen",
         "**👥 Teams** – Team hinzufügen · abmelden · Freilos + / − · Team auflösen",
-        "**⚽ Spiele** – offene Spiele · Ergebnis festlegen · EA verknüpfen · TOTT posten",
+        "**⚽ Spiele** – offene Spiele · Ergebnis bearbeiten · Nachrücker einsetzen · EA verknüpfen · TOTT posten",
         "**🚫 Sperren** – sperren · Sperre aufheben",
         "**🧪 Test & Pflege** – Test-Cup · Test-Spiele · Kanäle säubern · Panel einzeln posten · alle Panels · Rechte · Status",
       ].join("\n"),
@@ -47,7 +47,7 @@ export function adminPanel(t, cups = []) {
     components: [
       row(b("Neuer Cup", "adm:new", "🆕", 3, !!t && ["anmeldung", "checkin", "gruppen", "ko"].includes(st)), b("Anmeldeschluss", "adm:close", "⏩", 1, st !== "anmeldung"), b("Check-in beenden", "adm:ciend", "✅", 1, st !== "checkin"), b("Cup abbrechen", "adm:cancel", "🛑", 4, !t || st === "fertig")),
       row(b("Team hinzufügen", "adm:add", "➕", 2), b("Team abmelden", "adm:rem", "➖", 2), b("Freilos +", "adm:fl+", "🎟️", 2), b("Freilos −", "adm:fl-", "🎟️", 2), b("Team auflösen", "adm:del", "🗑️", 4)),
-      row(b("Offene Spiele", "adm:games", "📋", 2), b("Ergebnis festlegen", "adm:result", "✏️", 1), b("EA verknüpfen", "adm:ea", "🔗", 2), b("TOTT posten", "adm:tott", "⭐", 2)),
+      row(b("Offene Spiele", "adm:games", "📋", 2), b("Ergebnis bearbeiten", "adm:edit", "✏️", 1, !["gruppen", "ko"].includes(st)), b("Nachrücker", "adm:sub", "🔁", 1, !["checkin", "gruppen", "ko"].includes(st)), b("EA verknüpfen", "adm:ea", "🔗", 2), b("TOTT posten", "adm:tott", "⭐", 2)),
       row(b("Sperren", "ban_start", "🚫", 4), b("Sperre aufheben", "ban_lift", "🔓", 2), b("Test-Cup", "adm:test", "🧪", 2), b("Test-Spiele ausspielen", "adm:testgo", "▶️", 2)),
       row(b("Kanäle säubern", "adm:clean", "🧹", 2), b("Panel posten", "adm:post", "📌", 2), b("Panels aktualisieren", "adm:panels", "🔄", 2), b("Rechte setzen", "adm:perms", "🔐", 2), b("Status", "adm:status", "📊", 2)),
     ],
@@ -64,6 +64,33 @@ export const resultModal = () => modal("admm:result", "Ergebnis festlegen", [
   { custom_id: "heim", label: "Tore Heim", max_length: 2, placeholder: "2" },
   { custom_id: "gast", label: "Tore Gast", max_length: 2, placeholder: "1" },
   { custom_id: "elfmeter", label: "Elfmeter (nur K.-o. bei Unentschieden)", max_length: 5, placeholder: "4:3", req: false },
+]);
+/** ✏️ Ergebnis bearbeiten: Spiel auswählen */
+export function matchPick(matches, label) {
+  if (!matches.length) return { content: "Gerade gibt es kein Spiel, das du bearbeiten kannst.", components: [] };
+  const sc = (m) => (m.status === "fertig" && m.h != null ? `${m.h}:${m.a}${m.pen ? ` (${m.pen[0]}:${m.pen[1]} i.E.)` : ""}` : m.status === "konflikt" ? "Konflikt" : "offen");
+  return { content: "**✏️ Welches Spiel willst du bearbeiten?**\n-# Gruppenspiele: alle, solange die Gruppenphase läuft. K.-o.: laufende Runde und die vorige, solange in der nächsten Runde noch nichts gemeldet ist.", components: [row({ type: 3, custom_id: "adm:editpick", placeholder: "Spiel wählen…", options: matches.slice(0, 25).map((m) => ({
+    label: `#${m.id} ${m.home} – ${m.away}`.slice(0, 100), value: String(m.id), emoji: { name: m.status === "konflikt" ? "⚠️" : m.status === "fertig" ? "✅" : "⏳" },
+    description: `${label(m)} · ${sc(m)}`.slice(0, 100),
+  })) })] };
+}
+/** ✏️ Formular mit dem aktuellen Ergebnis vorausgefüllt */
+export function editModal(m) {
+  const v = (x) => (x == null ? undefined : String(x));
+  return modal(`admm:edit:${m.id}`, `Spiel #${m.id} bearbeiten`.slice(0, 45), [
+    { custom_id: "heim", label: `Tore ${m.home}`.slice(0, 45), max_length: 2, placeholder: "2", value: v(m.h) },
+    { custom_id: "gast", label: `Tore ${m.away}`.slice(0, 45), max_length: 2, placeholder: "1", value: v(m.a) },
+    ...(m.phase === "ko" ? [{ custom_id: "elfmeter", label: "Elfmeter (nur bei Unentschieden)", max_length: 5, placeholder: "4:3", req: false, value: m.pen ? `${m.pen[0]}:${m.pen[1]}` : undefined }] : []),
+  ]);
+}
+/** 🔁 Nachrücker: wer kommt rein? (Warteliste zuerst) */
+export function subInPick(oldC, wait, others) {
+  const opts = [...wait.map((n) => ({ label: n.slice(0, 100), value: n.slice(0, 100), emoji: { name: "⏳" }, description: "Warteliste" })), ...others.map((n) => ({ label: n.slice(0, 100), value: n.slice(0, 100) }))];
+  const more = opts.length > 24;
+  return { content: `**🔁 Wer rückt für ${oldC} nach?**${more ? "\n-# Nicht in der Liste? Ganz unten *Anderes Team eintippen* wählen." : ""}`, components: [row({ type: 3, custom_id: "adm:subin", placeholder: "Nachrücker wählen…", options: [...opts.slice(0, 24), ...(more || !opts.length ? [{ label: "Anderes Team eintippen…", value: "__type", emoji: { name: "✏️" } }] : [])] })] };
+}
+export const subNameModal = () => modal("admm:subname", "Nachrücker eintippen", [
+  { custom_id: "team", label: "Teamname (genau wie in der Übersicht)", max_length: 30 },
 ]);
 export const eaModal = () => modal("admm:ea", "EA-Club verknüpfen", [
   { custom_id: "team", label: "Teamname (genau wie in der Übersicht)", max_length: 30 },

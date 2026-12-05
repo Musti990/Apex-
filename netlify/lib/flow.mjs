@@ -360,11 +360,16 @@ async function postGroupFreigabe(t, g, round, cfg) {
   await sendMessage(ch, { content: `${role ? `<@&${role}> ` : ""}🟢 **Gruppe ${g.name} · Spieltag ${round}** – ihr dürft spielen!${rch ? ` Ergebnis kommt automatisch von EA, sonst in <#${rch}> melden.` : ""}${bye.length ? `\n-# Spielfrei: ${bye.map((c) => V.esc(c)).join(", ")}` : ""}`, allowed_mentions: { roles: role ? [role] : [] } });
 }
 
-/** KO-Kanal leeren (Turnierbaum und ggf. Ergebnis-Panel bleiben) und die neue Runde posten */
+/** Bei jeder K.-o.-Freigabe: KO-Phase UND KO-Ergebnisse leeren (nur der Turnierbaum bleibt), dann die neue Runde posten.
+ *  Das Ergebnis-Panel der neuen Runde wird direkt danach frisch gepostet. */
 async function postKoFreigabe(t, cfg) {
   if (!cfg.channels.ko) return;
   const fresh = (await get(tKey(t.channelId))) || t;
-  try { await purgeExcept(cfg.channels.ko, [fresh.msgs?.bracket, fresh.msgs?.koRes]); } catch (e) { console.error("KO-Kanal leeren:", e?.message || e); }
+  try { await purgeExcept(cfg.channels.ko, [fresh.msgs?.bracket, fresh.msgs?.bracketImg]); } catch (e) { console.error("KO-Kanal leeren:", e?.message || e); }
+  if (cfg.channels.kor && cfg.channels.kor !== cfg.channels.ko) {
+    try { await purgeExcept(cfg.channels.kor, []); } catch (e) { console.error("KO-Ergebnisse leeren:", e?.message || e); }
+    await mutate(tKey(t.channelId), (x) => { x.msgs.koRes = null; });
+  }
   await sendMessage(cfg.channels.ko, V.koRoundPost(t, t.members, cfg.roles.rounds || {}, cfg.channels.kor));
 }
 
@@ -587,10 +592,7 @@ async function koRoundSideEffects(t, cfg, e) {
 
 async function finishCup(t, cfg) {
   botLog(`🏆 **Cup beendet** „${t.name}“ – Sieger: **${t.champion || "?"}** · Aufräumen in 30 Min.`);
-  const all = koAll(cfg);
-  const ops = [];
-  for (const c of t.qualified || []) for (const u of t.members[c] || []) ops.push({ u, rem: all, why: "Turnier beendet" });
-  await enqueue(ops);
+  await enqueue(cupRoleRemovals(t, cfg, "Turnier beendet")); // erst jetzt: alle Turnier-Rollen entfernen
   // Statistik: alle eingecheckten Mannschaften haben gespielt
   const today = todayKey();
   let titleNo = 1;
@@ -613,7 +615,7 @@ async function finishCup(t, cfg) {
   const finalLine = `${f.home} ${f.h}:${f.a}${f.pen ? ` (${f.pen[0]}:${f.pen[1]} i.E.)` : ""} ${f.away}`;
   const hofCh = t.test ? t.channelId : cfg.channels.hof; // Test-Cup: Siegerbild nur im Turnierkanal, nicht in der Hall of Fame
   await sendMessage(t.channelId, { content: `🏆 **Das Turnier ist beendet!** Glückwunsch an ${flagOf(t.champion)} **${V.esc(t.champion)}**!${t.test ? "\n🧪 Test-Cup: keine Statistik, keine Trophäen, kein TOTT." : cfg.channels.hof ? ` Das Siegerbild steht in <#${cfg.channels.hof}>.` : ""}` });
-  if (cfg.channels.ko) await sendMessage(cfg.channels.ko, { content: "🏆 **Das Turnier ist beendet!** Alle Runden-Rollen werden entfernt." });
+  if (cfg.channels.ko) await sendMessage(cfg.channels.ko, { content: "🏆 **Das Turnier ist beendet!** Alle Turnier-Rollen (Gruppen & K.-o.) werden jetzt nach und nach entfernt." });
   await refreshBracket(t);
   await refreshKOResultPanel(await get(tKey(t.channelId)));
   await refreshSignup(t);
@@ -627,6 +629,52 @@ async function finishCup(t, cfg) {
     const text = V.hofText(t, t.members, titleNo, finalLine);
     if (img) await sendWithFile(hofCh, text, "hall-of-fame.png", img); else await sendMessage(hofCh, text);
   }
+}
+
+/** Nach dem Cup: allen Teilnehmern (auch Nachrücker/Ausgeschiedene) alle Turnier-Rollen entfernen – mit force, weil während des Cups nichts entfernt wird */
+function cupRoleRemovals(t, cfg, why) {
+  const roles = [...Object.values(cfg.roles.groups || {}), ...koAll(cfg)];
+  const users = new Set(Object.values(t.members || {}).flat().filter(Boolean));
+  return [...users].map((u) => ({ u, rem: roles, why, force: true }));
+}
+
+/** Nachrücker eingesetzt: Rollen, Hinweise, Panels */
+export async function afterSubstitute(t, oldC, newC, info, oldUsers, by) {
+  const cfg = await getConfig();
+  const newUsers = t.members[newC] || [];
+  const roles = info.ko ? [cfg.roles.rounds?.[info.ko], cfg.roles.koPhase] : [cfg.roles.groups?.[info.group]];
+  const ops = [];
+  for (const u of newUsers) ops.push({ u, add: roles, why: `Nachrücker für ${oldC}` });
+  for (const u of oldUsers) if (!newUsers.includes(u)) ops.push({ u, rem: roles, why: `Ersetzt durch ${newC}`, force: true }); // nur dieses eine Team, kein Rate-Limit
+  await enqueue(ops);
+  botLog(`🔁 **Nachrücker** ${newC} für ${oldC}${info.ko ? ` (K.-o.: ${info.ko})` : info.group ? ` (Gruppe ${info.group})` : ""} von <@${by}>`);
+  const ping = newUsers.map((u) => `<@${u}>`).join(" ");
+  const text = `🔁 **Nachrücker:** ${flagOf(newC)} **${V.esc(newC)}** übernimmt den Platz von **${V.esc(oldC)}**${info.ko ? ` im ${info.ko}` : info.group ? ` in Gruppe ${info.group}` : ""} – mit allen Spielen und Punkten.`;
+  const ch = info.ko ? cfg.channels.ko : cfg.channels["g" + info.group];
+  if (ch) await sendMessage(ch, { content: `${ping} ${text}`.trim(), allowed_mentions: { users: newUsers } });
+  await sendMessage(t.channelId, { content: text, allowed_mentions: { parse: [] } });
+  if (info.group && t.status !== "ko") {
+    await refreshGroupPlan(t, info.group).catch(() => {});
+    await refreshResultPanel(t, info.group).catch(() => {});
+    const gid = t.msgs?.groups?.[info.group]?.checkin, gch = cfg.channels["g" + info.group], g = t.groups.find((x) => x.name === info.group);
+    if (t.status === "checkin" && gid && gch && g) await editMessage(gch, gid, V.groupCheckin(t, g, cfg.roles.groups?.[info.group])).catch(() => {});
+  }
+  if (t.koSize) { await refreshBracket(t).catch(() => {}); await refreshKOResultPanel(t).catch(() => {}); }
+  await refreshLive(t).catch(() => {});
+  await refreshSignup(t).catch(() => {});
+}
+
+/** Altes K.-o.-Spiel korrigiert und der Sieger hat gewechselt: Rollen tauschen + Hinweis im KO-Kanal */
+export async function afterKoSwap(t, swap) {
+  const cfg = await getConfig();
+  const r = T.koRoleOf(t, swap.in), role = cfg.roles.rounds?.[r];
+  const inU = t.members[swap.in] || [], outU = t.members[swap.out] || [];
+  const ops = [];
+  for (const u of inU) ops.push({ u, add: [role, cfg.roles.koPhase], why: `Korrektur: ${r}` });
+  for (const u of outU) if (!inU.includes(u)) ops.push({ u, rem: [role], why: "Korrektur: ausgeschieden", force: true });
+  await enqueue(ops);
+  botLog(`✏️ **K.-o.-Korrektur:** ${swap.in} statt ${swap.out} im ${r}`);
+  if (cfg.channels.ko) await sendMessage(cfg.channels.ko, { content: `${inU.map((u) => `<@${u}>`).join(" ")} ✏️ **Korrektur der Turnierleitung:** ${flagOf(swap.in)} **${V.esc(swap.in)}** steht statt **${V.esc(swap.out)}** im **${r}**. Der Turnierbaum ist aktualisiert.`.trim(), allowed_mentions: { users: inU } });
 }
 
 async function displayNames(ids) {
@@ -644,10 +692,7 @@ export async function cancelTournament(channelId) {
   botLog(`🛑 **Cup abgebrochen** in <#${channelId}>`);
   const cfg = await getConfig();
   const { value: t } = await mutate(tKey(channelId), (t) => { t.status = "geloescht"; });
-  const roles = [...Object.values(cfg.roles.groups || {}), ...koAll(cfg)];
-  const ops = [];
-  for (const c of Object.keys(t.members || {})) for (const u of t.members[c]) ops.push({ u, rem: roles, why: "Turnier abgebrochen" });
-  await enqueue(ops);
+  await enqueue(cupRoleRemovals(t, cfg, "Turnier abgebrochen"));
   if ((await get("active")) === channelId) await set("active", null);
   await refreshSignup(t);
   await scheduleCleanup(t);

@@ -228,17 +228,83 @@ export function report(t, matchId, clubName, h, a, pen) {
   return { state: "konflikt", m };
 }
 
-/** Ergebnis durch die Turnierleitung */
-export function adminSet(t, matchId, h, a, pen) {
+/** Spiele der aktuellen K.-o.-Runde, in denen Sieger/Verlierer des Spiels m jetzt stehen */
+const nextKoMatches = (t, m) => t.matches.filter((x) => x.phase === "ko" && x.round === m.round + 1 && [x.home, x.away].some((c) => c === m.home || c === m.away));
+
+/** K.-o.-Spiel der VORIGEN Runde: änderbar, solange in der nächsten Runde noch nichts gemeldet ist */
+export function koPrevEditable(t, m) {
+  if (m.phase !== "ko" || t.status !== "ko" || m.round !== t.koRound - 1 || m.status !== "fertig") return false;
+  return nextKoMatches(t, m).every((x) => x.status !== "fertig" && !Object.keys(x.reports || {}).length);
+}
+
+/** Welche Spiele darf die Turnierleitung gerade bearbeiten? (neueste zuerst) */
+export function adminEditable(t) {
+  return t.matches.filter((m) => isEditable(t, m) || (m.phase === "gruppe" && t.status === "gruppen") || koPrevEditable(t, m))
+    .sort((a, b) => b.id - a.id);
+}
+
+/**
+ * Ergebnis durch die Turnierleitung.
+ * info.swap = { in, out, round } wenn bei einem alten K.-o.-Spiel der Sieger wechselt (im Baum getauscht).
+ */
+export function adminSet(t, matchId, h, a, pen, info = {}) {
   const m = t.matches.find((x) => x.id === matchId);
   if (!m) throw new Error(`Spiel #${matchId} gibt es nicht.`);
   // Turnierleitung: jedes Gruppenspiel änderbar, solange die Gruppenphase läuft (Tabelle rechnet sich neu).
-  // K.-o.: weiterhin nur die laufende Runde (sonst stünde der falsche Sieger schon in der nächsten Runde).
+  // K.-o.: laufende Runde, und die vorige Runde, solange in der nächsten noch nichts gemeldet ist.
   const groupFix = m.phase === "gruppe" && t.status === "gruppen";
-  if (!isEditable(t, m) && !groupFix) throw new Error("Dieses Spiel kann nicht mehr geändert werden (die Runde ist schon vorbei).");
+  const prev = koPrevEditable(t, m);
+  if (!isEditable(t, m) && !groupFix && !prev) {
+    if (m.phase === "ko" && t.status === "ko" && m.round === t.koRound - 1) throw new Error("Dieses K.-o.-Spiel kann nicht mehr geändert werden – in der nächsten Runde wurde schon ein Ergebnis gemeldet.");
+    throw new Error("Dieses Spiel kann nicht mehr geändert werden (die Runde ist schon vorbei).");
+  }
   pen = normalize(m, h, a, pen);
+  const oldW = prev ? winner(m) : null, oldL = prev ? loser(m) : null, next = prev ? nextKoMatches(t, m) : [];
   Object.assign(m, { h, a, pen, status: "fertig" });
+  if (prev) {
+    const nw = winner(m), nl = loser(m);
+    if (nw !== oldW) {
+      const map = (c) => (c === oldW ? nw : c === oldL ? nl : c);
+      for (const x of next) { x.home = map(x.home); x.away = map(x.away); x.reports = {}; x.pendingBy = null; x.status = "offen"; }
+      info.swap = { in: nw, out: oldW, round: t.koRound };
+    }
+  }
   return m;
+}
+
+/**
+ * Nachrücker durch die Turnierleitung: newC übernimmt den Platz von oldC
+ * (Gruppe, Spiele, Punkte, K.-o.-Platz). Gibt { group, ko } des Platzes zurück.
+ */
+export function substitute(t, oldC, newC) {
+  if (!["checkin", "gruppen", "ko"].includes(t.status)) throw new Error("Nachrücker gehen nur während **Check-in**, **Gruppenphase** oder **K.-o.-Phase**.");
+  if (!t.playing.includes(oldC)) throw new Error(`${oldC} spielt in diesem Cup nicht mit.`);
+  if (t.playing.includes(newC)) throw new Error(`${newC} spielt in diesem Cup schon mit.`);
+  if (oldC === newC) throw new Error("Bitte zwei verschiedene Teams wählen.");
+  if (t.status === "ko" && !currentMatches(t).some((m) => m.home === oldC || m.away === oldC)) throw new Error(`${oldC} ist in der K.-o.-Phase nicht mehr dabei – dort kann niemand nachrücken.`);
+  const map = (c) => (c === oldC ? newC : c);
+  const ko = t.status === "ko" ? koRoleOf(t, oldC) : null;
+  replaceTeam(t, oldC, newC);
+  for (const m of t.matches) {
+    if (m.reports?.[oldC]) { m.reports[newC] = m.reports[oldC]; delete m.reports[oldC]; }
+    if (m.pendingBy === oldC) m.pendingBy = newC;
+  }
+  t.checked = t.checked.map(map); if (!t.checked.includes(newC)) t.checked.push(newC);
+  t.reg = [...new Set(t.reg.map(map))];
+  t.wait = t.wait.filter((x) => x !== newC); t.waitChecked = t.waitChecked.filter((x) => x !== newC);
+  t.qualified = (t.qualified || []).map(map);
+  for (const v of t.videos || []) { v.by = map(v.by); v.to = map(v.to); }
+  if (t.out.includes(oldC)) {
+    // Team war raus (nicht eingecheckt): die noch nicht gespielten 0:3-Spiele werden wieder offen
+    t.out = t.out.filter((x) => x !== oldC);
+    for (const m of t.matches) {
+      const other = m.home === newC ? m.away : m.away === newC ? m.home : null;
+      if (other == null || !m.ff || t.out.includes(other)) continue;
+      if (m.phase === "gruppe" && t.status === "gruppen" && m.round < t.round) continue;
+      Object.assign(m, { h: null, a: null, pen: null, status: "offen", ff: false, reports: {} });
+    }
+  }
+  return { group: groupOf(t, newC), ko };
 }
 
 // ---------- Fortschritt ----------

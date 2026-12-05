@@ -193,6 +193,21 @@ async function dissolveTeam(name, reason, by) {
   return `🗑️ **${V.esc(name)}** wurde aufgelöst.${reason ? ` Grund: ${reason}` : ""}`;
 }
 
+// ---------- 🔁 Nachrücker: Bestätigung ----------
+async function subConfirm(i, newC, update) {
+  const key = `subpend:${uidOf(i)}`;
+  const pend = await get(key);
+  const out = (data) => (update ? { type: 7, data: { content: "", ...data } } : eph(data.content, { components: data.components }));
+  if (!pend?.old) return out({ content: "⏱️ Bitte nochmal von vorne: **Nachrücker**.", components: [] });
+  const t = await F.currentCup();
+  if (t?.playing.includes(newC)) return out({ content: `❌ **${V.esc(newC)}** spielt schon mit.`, components: [] });
+  await set(key, { ...pend, new: newC });
+  return out({
+    content: `🔁 **Nachrücker bestätigen**\n${flagOf(newC)} **${V.esc(newC)}** übernimmt den Platz von **${V.esc(pend.old)}** – mit allen Spielen und Punkten.\n-# ${V.esc(pend.old)} ist danach raus aus dem Cup.`,
+    components: [{ type: 1, components: [{ type: 2, style: 2, label: "Nein", custom_id: "adm:nop" }, { type: 2, style: 3, label: "Ja, einsetzen", custom_id: "adm:subok", emoji: { name: "🔁" } }] }],
+  });
+}
+
 // ---------- ⚙️ Admin-Panel ----------
 /** Kanal des aktuellen Cups (laufend, sonst Anmelde-Kanal) */
 async function cupChannel(cfg) { const t = await F.currentCup(); return t?.channelId || cfg.channels.signup || null; }
@@ -253,6 +268,56 @@ async function adminPanelClick(i, context, cfg) {
     case "adm:fl-": return run("freilos-entfernen");
     case "adm:games": return run("spiele");
     case "adm:result": return AP.resultModal();
+    case "adm:edit": {
+      const t = await F.currentCup();
+      if (!t || !["gruppen", "ko"].includes(t.status)) return eph("Ergebnisse bearbeiten geht nur während **Gruppen-** oder **K.-o.-Phase**.");
+      const lbl = (m) => (m.phase === "gruppe" ? `Gruppe ${m.group} · Spieltag ${m.round}` : m.p3 ? "Spiel um Platz 3" : m.final ? "Finale" : T.koRoundName(t, m.round));
+      return eph("", AP.matchPick(T.adminEditable(t), lbl));
+    }
+    case "adm:editpick": {
+      const t = await F.currentCup();
+      const m = t?.matches.find((x) => x.id === Number(i.data.values?.[0]));
+      if (!m) return { type: 7, data: { content: "Dieses Spiel gibt es nicht mehr.", components: [] } };
+      return AP.editModal(m);
+    }
+    case "adm:sub": {
+      const t = await F.currentCup();
+      if (!t || !["checkin", "gruppen", "ko"].includes(t.status)) return eph("Nachrücker gehen nur während **Check-in**, **Gruppen-** oder **K.-o.-Phase**.");
+      const inKo = new Set(T.currentMatches(t).flatMap((m) => [m.home, m.away]));
+      const names = t.playing.filter((c) => !/^freilos/i.test(c) && (t.status !== "ko" || inKo.has(c))).sort((a, b) => a.localeCompare(b, "de"));
+      return eph("", AP.teamPick("adm:subout", names, "**🔁 Welches Team fällt raus?**\n-# Der Nachrücker übernimmt Platz, Spiele und Punkte."));
+    }
+    case "adm:subout": {
+      const t = await F.currentCup(), clubs = await getClubs();
+      const oldC = i.data.values?.[0];
+      await set(`subpend:${uidOf(i)}`, { old: oldC, at: Date.now() });
+      const wait = t.wait.filter((c) => clubs[c] && !t.playing.includes(c));
+      const others = Object.keys(clubs).filter((c) => !t.playing.includes(c) && !wait.includes(c)).sort((a, b) => a.localeCompare(b, "de"));
+      return { type: 7, data: AP.subInPick(oldC, wait, others) };
+    }
+    case "adm:subin": {
+      const val = i.data.values?.[0];
+      if (val === "__type") return AP.subNameModal();
+      return subConfirm(i, val, true);
+    }
+    case "adm:subok": {
+      const pend = await get(`subpend:${uidOf(i)}`);
+      if (!pend?.old || !pend?.new) return { type: 7, data: { content: "⏱️ Bitte nochmal von vorne: **Nachrücker**.", components: [] } };
+      return background(i, context, async () => {
+        const clubs = await getClubs();
+        const t0 = await F.currentCup();
+        if (!t0) throw new Error("Es läuft gerade kein Cup.");
+        const oldUsers = t0.members?.[pend.old] || [];
+        const { value: t, result: info } = await mutate(tKey(t0.channelId), (x) => {
+          const r = T.substitute(x, pend.old, pend.new);
+          x.members[pend.new] = F.membersOf(clubs, pend.new);
+          return r;
+        });
+        await del(`subpend:${uidOf(i)}`).catch(() => {});
+        await F.afterSubstitute(t, pend.old, pend.new, info, oldUsers, uidOf(i));
+        return `✅ **${V.esc(pend.new)}** rückt für **${V.esc(pend.old)}** nach${info.ko ? ` (${info.ko})` : info.group ? ` (Gruppe ${info.group})` : ""}. Rollen werden vergeben, alle Panels sind aktualisiert.`;
+      }, { update: true });
+    }
     case "adm:ea": return AP.eaModal();
     case "adm:tott": return run("tott");
     case "adm:test": {
@@ -328,6 +393,18 @@ async function adminPanelModal(i, context, cfg, v) {
     if (spiel == null || heim == null || gast == null) return eph("Bitte Spiel-Nr. und beide Torzahlen als Zahl eintragen.");
     const opt = [{ name: "spiel", value: spiel }, { name: "heim", value: heim }, { name: "gast", value: gast }, ...(v.elfmeter?.trim() ? [{ name: "elfmeter", value: v.elfmeter.trim() }] : [])];
     return admin(asCmd(i, ch, "cup-admin", "ergebnis", opt), context, cfg);
+  }
+  if (id.startsWith("admm:edit:")) {
+    const num = (x) => (/^\d{1,2}$/.test(String(x || "").trim()) ? Number(x) : null);
+    const heim = num(v.heim), gast = num(v.gast);
+    if (heim == null || gast == null) return eph("Bitte beide Torzahlen als Zahl eintragen.");
+    const opt = [{ name: "spiel", value: Number(id.slice(10)) }, { name: "heim", value: heim }, { name: "gast", value: gast }, ...(v.elfmeter?.trim() ? [{ name: "elfmeter", value: v.elfmeter.trim() }] : [])];
+    return admin(asCmd(i, ch, "cup-admin", "ergebnis", opt), context, cfg);
+  }
+  if (id === "admm:subname") {
+    const name = Object.keys(await getClubs()).find((c) => c.toLowerCase() === String(v.team || "").trim().toLowerCase());
+    if (!name) return eph("Dieses Team gibt es nicht – bitte genau wie in der Übersicht schreiben.");
+    return subConfirm(i, name, false);
   }
   if (id === "admm:del") {
     const name = Object.keys(await getClubs()).find((c) => c.toLowerCase() === String(v.team || "").trim().toLowerCase());
@@ -524,10 +601,11 @@ async function admin(i, context, cfg) {
       const pen = o.elfmeter ? T.parseScore(o.elfmeter) : null;
       if (o.elfmeter && !pen) throw new Error("Elfmeter bitte so angeben: `4:3`");
       const t0 = await resolveTournament(i);
-      const { value: t, result } = await mutate(tKey(t0.channelId), (t) => { const m = T.adminSet(t, o.spiel, o.heim, o.gast, pen); return { id: m.id, events: T.advance(t) }; });
+      const { value: t, result } = await mutate(tKey(t0.channelId), (t) => { const info = {}; const m = T.adminSet(t, o.spiel, o.heim, o.gast, pen, info); return { id: m.id, swap: info.swap || null, events: T.advance(t) }; });
       const m = t.matches.find((x) => x.id === result.id);
       await F.afterResult(t, m, result.events, true);
-      return `✅ Spiel #${m.id} festgelegt: ${V.matchLine(m, false)}`;
+      if (result.swap) await F.afterKoSwap(t, result.swap);
+      return `✅ Spiel #${m.id} festgelegt: ${V.matchLine(m, false)}${result.swap ? `\n🔁 Neuer Sieger: **${V.esc(result.swap.in)}** steht jetzt statt **${V.esc(result.swap.out)}** in der nächsten Runde (Baum & Rollen angepasst).` : ""}`;
     });
   }
   if (sub.name === "freilos-hinzufügen" || sub.name === "freilos-entfernen") {
@@ -896,6 +974,10 @@ async function component(i, context) {
 
   // --- Ergebnis ---
   if (id === "res_open") return resultOpen(i);
+  if (id === "res_edit") {
+    if (!isAdmin(i, cfg)) return eph("✏️ Ergebnisse bearbeiten darf nur die **Turnierleitung**. Für dein eigenes Spiel nimm **Ergebnis eintragen**.");
+    return adminPanelClick({ ...i, data: { ...i.data, custom_id: "adm:edit" } }, context, cfg);
+  }
   if (id.startsWith("res_ok:")) {
     const mine = F.clubOfUser(await getClubs(), uid);
     if (!mine) return eph("Du bist keiner Mannschaft zugeordnet.");
