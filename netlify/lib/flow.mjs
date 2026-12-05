@@ -391,7 +391,7 @@ async function postGroupFreigabe(t, g, round, cfg) {
   const playing = new Set(t.matches.filter((m) => m.group === g.name && m.round === round).flatMap((m) => [m.home, m.away]));
   const bye = g.teams.filter((c) => !playing.has(c) && !isFreilos(c));
   const rch = cfg.channels["r" + g.name];
-  await sendMessage(ch, { content: `${role ? `<@&${role}> ` : ""}🟢 **Gruppe ${g.name} · Spieltag ${round}** – ihr dürft spielen!${rch ? ` Ergebnis kommt automatisch von EA, sonst in <#${rch}> melden.` : ""}${bye.length ? `\n-# Spielfrei: ${bye.map((c) => V.esc(c)).join(", ")}` : ""}`, allowed_mentions: { roles: role ? [role] : [] } });
+  await sendMessage(ch, { content: `${role ? `<@&${role}> ` : ""}🟢 **Gruppe ${g.name} · Spieltag ${round}** – ihr dürft spielen!\n${V.freigabeWindow()}${rch ? `\n-# Ergebnis kommt automatisch von EA, sonst in <#${rch}> melden.` : ""}${bye.length ? `\n-# Spielfrei: ${bye.map((c) => V.esc(c)).join(", ")}` : ""}`, allowed_mentions: { roles: role ? [role] : [] } });
 }
 
 /** Bei jeder K.-o.-Freigabe: KO-Phase UND KO-Ergebnisse leeren (nur der Turnierbaum bleibt), dann die neue Runde posten.

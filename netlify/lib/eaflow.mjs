@@ -14,6 +14,7 @@ import * as EA from "./ea.mjs";
 const MAX_TRIES = 20;            // pro Spiel ca. 20 Minuten lang nach den EA-Daten suchen
 const SINCE_MARGIN = 5 * 60000;  // EA-Spiel darf bis 5 Min. vor Freigabe der Runde begonnen haben
 const WAIT_AFTER_FINAL = 20 * 60000; // spätestens 20 Min. nach dem Finale wird gepostet
+const DELAY_AFTER_HOF = 5 * 60000;   // frühestens 5 Min. nach dem Finale (= nach der Hall of Fame)
 const RETRY_NOT_FOUND = 6 * 3600000, RETRY_ERROR = 30 * 60000;
 
 export const eaEnabled = () => process.env.EA_AUTO !== "0";
@@ -217,7 +218,9 @@ async function checkTournament(t, left) {
   // 3) Nach dem Finale posten: wenn alle Spiele erledigt sind oder die Wartezeit um ist
   if (t.status !== "fertig") return;
   const open = t.matches.some((m) => m.status === "fertig" && !m.ff && !isFreilos(m.home) && !isFreilos(m.away) && !s.links[m.id] && (s.tries[m.id] || 0) < MAX_TRIES);
-  if (open && Date.now() - (s.finishSeen || Date.now()) < WAIT_AFTER_FINAL) return;
+  const since = Date.now() - (s.finishSeen || Date.now());
+  if (since < DELAY_AFTER_HOF) return; // erst die Hall of Fame wirken lassen
+  if (open && since < WAIT_AFTER_FINAL) return;
   await postTott(t);
 }
 
@@ -233,6 +236,8 @@ function addPlayer(players, p) {
 // ---------- Posten ----------
 /** TOTT posten. force: auch wenn schon gepostet / Cup noch läuft (Turnierleitung). */
 export async function postTott(t, { force = false } = {}) {
+  // TOTT gibt es nur für beendete Turniere – auch nicht von Hand vorher
+  if (t.status !== "fertig") return { posted: false, reason: "das Turnier läuft noch. Das TOTT kommt automatisch 5 Minuten nach der Hall of Fame" };
   const { value: s, result: claim } = await mutateState(t, (x) => { if (x.posted && !force) return false; x.posted = true; return true; });
   if (!claim) return { posted: false, reason: "schon gepostet" };
   const { pickTott, tottImage } = await import("./tott.mjs");

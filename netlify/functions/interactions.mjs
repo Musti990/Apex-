@@ -976,6 +976,11 @@ async function component(i, context) {
 
   // --- Ergebnis ---
   if (id === "res_open") return resultOpen(i);
+  if (id === "tl_call") {
+    const last = await get(`tlcall:${uid}`);
+    if (last && Date.now() - last < 2 * 60000) return eph(`⏳ Du hast die Turnierleitung gerade schon gerufen – sie kommt gleich. Nochmal geht <t:${Math.floor((last + 2 * 60000) / 1000)}:R>.`);
+    return { type: 9, data: { custom_id: "tl_m", title: "Turnierleitung rufen", components: [{ type: 1, components: [{ type: 4, custom_id: "grund", label: "Worum geht's?", style: 2, required: true, min_length: 3, max_length: 300, placeholder: "z. B. Gegner nicht erschienen, Verbindung abgebrochen, falsches Ergebnis …" }] }] } };
+  }
   if (id === "res_edit") {
     if (!isAdmin(i, cfg)) return eph("✏️ Ergebnisse bearbeiten darf nur die **Turnierleitung**. Für dein eigenes Spiel nimm **Ergebnis eintragen**.");
     return adminPanelClick({ ...i, data: { ...i.data, custom_id: "adm:edit" } }, context, cfg);
@@ -1006,6 +1011,22 @@ async function modal(i, context) {
   const cfg = await getConfig();
   const id = i.data.custom_id, uid = uidOf(i), v = modalValues(i);
   if (id.startsWith("admm:")) return adminPanelModal(i, context, cfg, v);
+  if (id === "tl_m") {
+    const grund = String(v.grund || "").trim();
+    if (!grund) return eph("Bitte kurz schreiben, worum es geht.");
+    await set(`tlcall:${uid}`, Date.now());
+    const clubs = await getClubs(), mine = F.clubOfUser(clubs, uid);
+    const t = await F.currentCup().catch(() => null);
+    const m = mine && t ? T.openMatchesOf(t, mine.club)[0] : null;
+    const role = cfg.roles.turnierleitung;
+    const where = [mine ? `${flagOf(mine.club)} **${V.esc(mine.club)}**` : null, m ? `Spiel #${m.id}: ${V.esc(m.home)} – ${V.esc(m.away)}` : null].filter(Boolean).join(" · ");
+    await sendMessage(i.channel_id, {
+      content: `${role ? `<@&${role}> ` : ""}🚨 **Turnierleitung gerufen** von <@${uid}>${where ? ` (${where})` : ""}\n> ${grund.replace(/\n+/g, " ").slice(0, 300)}`,
+      allowed_mentions: { roles: role ? [role] : [], users: [uid] },
+    });
+    (await import("../lib/botlog.mjs")).botLog(`🚨 **Turnierleitung gerufen** von <@${uid}> in <#${i.channel_id}>: ${grund.slice(0, 200)}`);
+    return eph("✅ Die **Turnierleitung** ist markiert und kommt gleich zu euch in diesen Kanal.");
+  }
   if (id.startsWith("rules_ed:")) {
     if (!isAdmin(i, cfg)) return eph("Nur für die Turnierleitung.");
     const which = id.split(":")[1], t = String(v.t || "").trim(), x = String(v.x || "").trim();
