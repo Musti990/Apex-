@@ -88,7 +88,7 @@ async function refreshLinkedPanel(key) {
   if (key === "support") return SUP.refreshTicketPanel();
   if (key === "shop" || key === "feedback") return SH.refreshShopPanel();
   if (key === "bewerbung") return SUP.refreshApplyPanel();
-  const map = { rules: F.refreshRulesPanel, roles: F.refreshRolesPanel, reg: F.refreshRegPanel, team: F.refreshTeamPanel, over: F.refreshOverview, ban: B.refreshBanPanel, adminpanel: () => F.refreshAdminPanel({ force: true }), teamstats: F.refreshTeamStats, eastatus: F.refreshEaLinks };
+  const map = { rules: F.refreshRulesPanel, roles: F.refreshRolesPanel, reg: F.refreshRegPanel, team: F.refreshTeamPanel, over: F.refreshOverview, ban: B.refreshBanPanel, adminpanel: () => F.refreshAdminPanel({ force: true }), cuppanel: () => F.refreshCupPanel({ force: true }), teamstats: F.refreshTeamStats, eastatus: F.refreshEaLinks };
   if (key === "live") { const tc = await F.currentCup(); return tc ? F.refreshLive(tc) : null; }
   if (map[key]) return map[key]();
   const t = await F.activeTournament();
@@ -376,6 +376,8 @@ async function adminPanelClick(i, context, cfg) {
     case "adm:perms": return setup(asCmd(i, i.channel_id, "cup-einrichten", "rechte"), context, cfg);
     case "adm:status": return setup(asCmd(i, i.channel_id, "cup-einrichten", "status"), context, cfg);
     case "adm:refresh": return { type: 7, data: AP.adminPanel(await F.currentCup()) };
+    case "adm:cprefresh": { const t = await F.currentCup(); if (context?.waitUntil) context.waitUntil(F.refreshAdminPanel().catch(() => {})); return { type: 7, data: AP.cupPanel(t, { koName: (x) => T.koRoundName(x) }) }; }
+    case "adm:rcheck": return run("rollen-check");
   }
   return eph("Unbekannte Aktion.");
 }

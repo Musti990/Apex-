@@ -19,7 +19,67 @@ function cupList(cups = []) {
   ].join("\n").slice(0, 1800);
 }
 
-export function adminPanel(t, cups = []) {
+const ts = (ms) => `<t:${Math.floor(ms / 1000)}:t>`, rel = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
+const mLine = (m) => `\`#${m.id}\` ${m.home} – ${m.away}`;
+
+/**
+ * 🏆 Cup-Panel (eigener Kanal, nur Turnierleitung): Live-Stand des Cups + nur die Knöpfe, die gerade passen.
+ * koName: Funktion (t) → Name der laufenden K.-o.-Runde
+ */
+export function cupPanel(t, { koName = () => "K.-o.-Phase" } = {}) {
+  const st = t && ["anmeldung", "checkin", "gruppen", "ko"].includes(t.status) ? t.status : null;
+  const lines = [];
+  let rows = [];
+  if (!st) {
+    lines.push("💤 **Gerade läuft kein Cup.**");
+    if (t?.status === "fertig") lines.push(`🏁 Zuletzt: **${t.name}** · 🏆 ${t.champion || "?"}`);
+    lines.push("", "Starte einen neuen Cup mit **Neuer Cup**.");
+    rows = [row(b("Neuer Cup", "adm:new", "🆕", 3), b("Aktualisieren", "adm:cprefresh", "🔄", 2))];
+  } else {
+    const head = { anmeldung: "📝 Anmeldung offen", checkin: "🕗 Check-in läuft", gruppen: `⚽ Gruppenphase · Spieltag ${t.round}/${t.maxRounds}`, ko: `⚔️ ${koName(t)}` }[st];
+    lines.push(`## ${t.name}${t.test ? " 🧪" : ""}`, `**${head}**`, "");
+    const free = t.reg.filter((n) => /^freilos/i.test(n)).length;
+    if (st === "anmeldung") {
+      lines.push(`👥 **${t.reg.length - free}** Teams angemeldet${free ? ` · 🎟️ ${free} Freilos${free > 1 ? "e" : ""}` : ""}`);
+      lines.push(`⏩ Anmeldeschluss: ${ts(t.times.close)} (${rel(t.times.close)})`, `🟢 Anpfiff: ${ts(t.times.kickoff)}`);
+    }
+    if (st === "checkin") {
+      lines.push(`✅ Eingecheckt: **${t.checked.length}/${t.playing.length}**${t.wait.length ? ` · ⏳ Warteliste: ${t.waitChecked.length}/${t.wait.length} eingecheckt` : ""}`);
+      const miss = t.playing.filter((c) => !t.checked.includes(c) && !/^freilos/i.test(c));
+      if (miss.length) lines.push(`❌ Fehlen noch: ${miss.slice(0, 12).join(", ")}${miss.length > 12 ? ` (+${miss.length - 12})` : ""}`);
+      lines.push(`🕗 Check-in endet: ${ts(t.times.checkinEnd)} (${rel(t.times.checkinEnd)})`);
+    }
+    if (st === "gruppen" || st === "ko") {
+      const cur = t.matches.filter((m) => (st === "gruppen" ? m.phase === "gruppe" && m.round === t.round : m.phase === "ko" && m.round === t.koRound));
+      const done = cur.filter((m) => m.status === "fertig").length, conf = cur.filter((m) => m.status === "konflikt");
+      const wait = cur.filter((m) => m.status === "offen" && m.pendingBy);
+      lines.push(`📋 Spiele dieser Runde: **${done}/${cur.length}** fertig${wait.length ? ` · ⏳ ${wait.length} wartet auf Bestätigung` : ""}`);
+      lines.push(`👥 ${st === "gruppen" ? `${t.playing.filter((c) => !/^freilos/i.test(c) && !t.out.includes(c)).length} Teams in ${t.groups.length} Gruppen` : `${cur.length * 2} Teams in dieser Runde`}`);
+      if (conf.length) lines.push("", `⚠️ **Konflikte (${conf.length})** – bitte mit *Ergebnis bearbeiten* lösen:`, ...conf.slice(0, 6).map(mLine));
+      const open = cur.filter((m) => m.status === "offen" && !m.pendingBy);
+      if (open.length && open.length <= 8) lines.push("", `⏳ **Noch offen:**`, ...open.map(mLine));
+    }
+    const cancel = b("Cup abbrechen", "adm:cancel", "🛑", 4);
+    if (st === "anmeldung") rows = [
+      row(b("Anmeldeschluss jetzt", "adm:close", "⏩", 1), b("Team hinzufügen", "adm:add", "➕", 2), b("Team abmelden", "adm:rem", "➖", 2)),
+      row(b("Freilos +", "adm:fl+", "🎟️", 2), b("Freilos −", "adm:fl-", "🎟️", 2), cancel, b("Aktualisieren", "adm:cprefresh", "🔄", 2)),
+    ];
+    if (st === "checkin") rows = [
+      row(b("Check-in beenden", "adm:ciend", "✅", 1), b("Nachrücker", "adm:sub", "🔁", 1), b("Team hinzufügen", "adm:add", "➕", 2), b("Team abmelden", "adm:rem", "➖", 2)),
+      row(cancel, b("Aktualisieren", "adm:cprefresh", "🔄", 2)),
+    ];
+    if (st === "gruppen" || st === "ko") rows = [
+      row(b("Ergebnis bearbeiten", "adm:edit", "✏️", 1), b("Offene Spiele", "adm:games", "📋", 2), b("Nachrücker", "adm:sub", "🔁", 1)),
+      row(b("Rollen-Check", "adm:rcheck", "🎭", 2), cancel, b("Aktualisieren", "adm:cprefresh", "🔄", 2)),
+    ];
+  }
+  return {
+    embeds: [{ color: COLOR, title: "🏆 CUP-PANEL · APEX ARENA", description: lines.join("\n").slice(0, 3900), footer: { text: "Nur Turnierleitung · aktualisiert sich automatisch · Antworten siehst nur du" } }],
+    components: rows,
+  };
+}
+
+export function adminPanel(t, cups = [], { cupPanelCh = null } = {}) {
   const st = t?.status;
   const statusLine = !t ? "💤 **Kein Cup aktiv** – mit *Neuer Cup* starten"
     : st === "anmeldung" ? `📝 **${t.name}** · Anmeldung offen · ${t.reg.length} Teams angemeldet`
@@ -27,6 +87,29 @@ export function adminPanel(t, cups = []) {
     : st === "gruppen" ? `⚽ **${t.name}** · Gruppenphase · Spieltag ${t.round}`
     : st === "ko" ? `⚔️ **${t.name}** · K.-o.-Phase`
     : `🏁 **${t.name}** · beendet`;
+  if (cupPanelCh) return {
+    embeds: [{
+      color: COLOR,
+      title: "⚙️ ADMIN-PANEL · APEX ARENA",
+      description: [
+        statusLine,
+        `🏆 **Cup steuern** (Anmeldung, Check-in, Ergebnisse, Nachrücker): <#${cupPanelCh}>`,
+        "",
+        cupList(cups),
+        "",
+        "**👥 Teams** – Team auflösen · EA verknüpfen · TOTT posten",
+        "**🚫 Sperren** – sperren · Sperre aufheben",
+        "**🧪 Test & Pflege** – Test-Cup · Test-Spiele · Kanäle säubern · Panel einzeln posten · alle Panels · Rechte · Status",
+      ].join("\n"),
+      footer: { text: "Nur Turnierleitung · Antworten siehst nur du" },
+    }],
+    components: [
+      row(b("Team auflösen", "adm:del", "🗑️", 4), b("EA verknüpfen", "adm:ea", "🔗", 2), b("TOTT posten", "adm:tott", "⭐", 2)),
+      row(b("Sperren", "ban_start", "🚫", 4), b("Sperre aufheben", "ban_lift", "🔓", 2)),
+      row(b("Test-Cup", "adm:test", "🧪", 2), b("Test-Spiele ausspielen", "adm:testgo", "▶️", 2), b("Kanäle säubern", "adm:clean", "🧹", 2)),
+      row(b("Panel posten", "adm:post", "📌", 2), b("Panels aktualisieren", "adm:panels", "🔄", 2), b("Rechte setzen", "adm:perms", "🔐", 2), b("Status", "adm:status", "📊", 2)),
+    ],
+  };
   return {
     embeds: [{
       color: COLOR,
@@ -107,7 +190,7 @@ export function panelPick() {
   return { content: "📌 **Welches Panel soll neu gepostet werden?**\n-# Es erscheint unten in seinem Kanal, das alte wird gelöscht. Anderer Kanal: dort `/cup-einrichten kanal typ: …` ausführen.", components: [row({ type: 3, custom_id: "adm:postpick", placeholder: "Panel wählen…", options: [
     o("Regelwerk", "rules", "📜"), o("Rollenauswahl", "roles", "🎭"), o("Team registrieren", "reg", "✍️"), o("Meine Mannschaft", "team", "🛡️"),
     o("Mannschaftsübersicht", "over", "👥"), o("Team-Statistiken", "teamstats", "📊"), o("Sperrliste", "ban", "🚫"), o("Support (Tickets)", "support", "🎫"),
-    o("Staff-Bewerbung", "bewerbung", "💼"), o("Live-Spielplan", "live", "📺"), o("EA-Verknüpfungen (EA-Status)", "eastatus", "📡"), o("Admin-Panel", "adminpanel", "🛠️"),
+    o("Staff-Bewerbung", "bewerbung", "💼"), o("Live-Spielplan", "live", "📺"), o("EA-Verknüpfungen (EA-Status)", "eastatus", "📡"), o("Admin-Panel", "adminpanel", "🛠️"), o("Cup-Panel", "cuppanel", "🏆"),
   ] })] };
 }
 

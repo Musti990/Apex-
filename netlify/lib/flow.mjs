@@ -51,8 +51,9 @@ export async function refreshOverview() {
  *  Nur EIN Panel: Schlägt das Bearbeiten fehl (z. B. kurz zu viele Anfragen), wird nur neu gepostet,
  *  wenn die alte Nachricht wirklich gelöscht ist. Ändert sich nichts, wird nichts geschickt. */
 export async function refreshAdminPanel({ force = false } = {}) {
+  await refreshCupPanel({ force }).catch((e) => console.error("Cup-Panel:", e?.message || e));
   const cfg = await getConfig(); const ch = cfg.channels.adminpanel || cfg.channels.admin; if (!ch) return;
-  const payload = (await import("./adminpanel.mjs")).adminPanel(await currentCup(), await allTournaments());
+  const payload = (await import("./adminpanel.mjs")).adminPanel(await currentCup(), await allTournaments(), { cupPanelCh: cfg.channels.cuppanel || null });
   const hash = JSON.stringify(payload).length + ":" + JSON.stringify(payload).slice(0, 400);
   const p = await panels();
   if (!force && p.adminpanel && p.adminpanelHash === hash) return;
@@ -67,6 +68,26 @@ export async function refreshAdminPanel({ force = false } = {}) {
   if (!mine) return;
   const m = await sendMessage(ch, payload);
   await mutate("panels", (x) => { if (m?.id) { x.adminpanel = m.id; x.adminpanelHash = hash; } x.adminpanelLock = 0; }, { initial: { over: [] } });
+}
+
+/** 🏆 Cup-Panel im eigenen Kanal: nur neu schreiben, wenn sich etwas geändert hat */
+export async function refreshCupPanel({ force = false } = {}) {
+  const cfg = await getConfig(); const ch = cfg.channels.cuppanel; if (!ch) return;
+  const t = await currentCup();
+  const payload = (await import("./adminpanel.mjs")).cupPanel(t, { koName: (x) => T.koRoundName(x) });
+  const hash = JSON.stringify(payload);
+  const p = await panels();
+  if (!force && p.cuppanel && p.cuppanelHash === hash) return;
+  const { discord } = await import("./discord.mjs");
+  if (p.cuppanel) {
+    if (await editMessage(ch, p.cuppanel, payload)) { await savePanel("cuppanelHash", hash); return; }
+    const still = await discord(`/channels/${ch}/messages/${p.cuppanel}`).catch(() => null);
+    if (still?.id) return; // existiert noch → später wieder versuchen, nicht doppelt posten
+  }
+  const { result: mine } = await mutate("panels", (x) => { if (x.cuppanelLock && Date.now() - x.cuppanelLock < 30000) return false; x.cuppanelLock = Date.now(); return true; }, { initial: { over: [] } });
+  if (!mine) return;
+  const m = await sendMessage(ch, payload);
+  await mutate("panels", (x) => { if (m?.id) { x.cuppanel = m.id; x.cuppanelHash = hash; } x.cuppanelLock = 0; }, { initial: { over: [] } });
 }
 
 /** Nachricht, die nach ein paar Sekunden wieder verschwindet (Ergebnis-Bestätigungen) */
