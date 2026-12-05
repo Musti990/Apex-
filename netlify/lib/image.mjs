@@ -117,9 +117,9 @@ export async function hallOfFameImage({ podium, title, sub, seed }) {
   const k = W / 1672;
   const slots = [
     // cx/cy = gemessene Mitte der leeren Wappenfläche
-    { i: 0, cx: 823, cy: 683, w: 400, flag: 76, name: 64, mgr: 26, glow: "rgba(255,200,80,.95)", col: "#fff4cf" },
-    { i: 1, cx: 297, cy: 688, w: 290, flag: 60, name: 50, mgr: 21, glow: "rgba(200,220,255,.95)", col: "#ffffff" },
-    { i: 2, cx: 1364, cy: 700, w: 290, flag: 60, name: 50, mgr: 21, glow: "rgba(255,160,90,.95)", col: "#ffe6d2" },
+    { i: 0, cx: 823, cy: 668, w: 340, flag: 120, name: 60, glow: "rgba(255,200,80,.95)", col: "#fff4cf" },
+    { i: 1, cx: 297, cy: 676, w: 250, flag: 92, name: 46, glow: "rgba(200,220,255,.95)", col: "#ffffff" },
+    { i: 2, cx: 1364, cy: 688, w: 250, flag: 92, name: 46, glow: "rgba(255,160,90,.95)", col: "#ffe6d2" },
   ];
   x.textBaseline = "top";
   for (const sl of slots) {
@@ -130,15 +130,15 @@ export async function hallOfFameImage({ podium, title, sub, seed }) {
     const nameTxt = p.club.toUpperCase();
     const nsz = fit(x, nameTxt, '{s}px "Bebas Neue"', Math.round(sl.name * k), w);
     const logoImg = await teamLogo(p.club).catch(() => null);
-    const blockH = (logoImg ? sl.flag * 1.5 * k + 6 * k : 0) + nsz + 4 * k + (p.mgr ? sl.mgr * k : 0);
+    const blockH = (logoImg ? sl.flag * 1.5 * k + 10 * k : 0) + nsz; // ohne @Manager-Zeile
     let y = sl.cy * k - blockH / 2;
     if (logoImg) {
       try {
         const fs_ = sl.flag * 1.5 * k;
-        x.shadowColor = "rgba(0,0,0,.6)"; x.shadowBlur = 10 * k;
+        x.shadowColor = sl.glow; x.shadowBlur = 28 * k; // Logo leuchtet in der Platz-Farbe
         drawFit(x, logoImg, cx - fs_ / 2, y, fs_);
         x.shadowBlur = 0;
-        y += fs_ + 6 * k;
+        y += fs_ + 10 * k;
       } catch {}
     }
     const code = null; // feste Vereine gibt es nicht mehr
@@ -159,8 +159,8 @@ export async function hallOfFameImage({ podium, title, sub, seed }) {
     x.shadowBlur = 6 * k; x.shadowColor = "rgba(0,0,0,.9)";
     x.fillText(name, cx - x.measureText(name).width / 2, y);
     y += ns + 4 * k;
-    // Manager
-    if (p.mgr) {
+    // Manager wird nicht mehr angezeigt (Wunsch: keine Markierung der Personen auf dem Bild)
+    if (false) {
       const m = "@" + p.mgr;
       fit(x, m, '600 {s}px Montserrat', Math.round(sl.mgr * k), w, 12);
       x.shadowColor = "rgba(0,0,0,.9)"; x.shadowBlur = 8 * k; x.fillStyle = "#9fd0ff";

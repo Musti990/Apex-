@@ -65,60 +65,67 @@ async function flagImg(name) {
 }
 
 async function card(x, p, cx, y, short, isPot) {
-  const w = 214, h = 168, X = cx - w / 2;
-  x.shadowColor = isPot ? "rgba(242,201,76,.7)" : "rgba(0,0,0,.55)"; x.shadowBlur = isPot ? 26 : 14;
+  const w = 220, h = 180, X = cx - w / 2, acc = isPot ? GOLD : BLUE;
+  // Karte: dunkles Glas, oben leichter Farbschein
+  x.shadowColor = isPot ? "rgba(242,201,76,.65)" : "rgba(0,0,0,.6)"; x.shadowBlur = isPot ? 30 : 18; x.shadowOffsetY = 6;
+  x.fillStyle = "#0e1016"; rr(x, X, y, w, h, 18); x.fill(); x.shadowBlur = 0; x.shadowOffsetY = 0;
+  x.save(); rr(x, X, y, w, h, 18); x.clip();
   const g = x.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, isPot ? "#3a2f0e" : "#24262f"); g.addColorStop(1, isPot ? "#1b1606" : "#101117");
-  x.fillStyle = g; rr(x, X, y, w, h, 16); x.fill(); x.shadowBlur = 0;
-  x.strokeStyle = isPot ? GOLD : "rgba(255,90,31,.85)"; x.lineWidth = isPot ? 3 : 2; rr(x, X, y, w, h, 16); x.stroke();
+  g.addColorStop(0, isPot ? "rgba(242,201,76,.30)" : "rgba(255,90,31,.22)"); g.addColorStop(0.55, "rgba(255,255,255,.02)"); g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g; x.fillRect(X, y, w, h);
+  x.restore();
+  x.strokeStyle = isPot ? GOLD : "rgba(255,90,31,.55)"; x.lineWidth = isPot ? 3 : 1.5; rr(x, X, y, w, h, 18); x.stroke();
   if (!p) { x.fillStyle = MUTED; x.font = "600 15px Montserrat"; center(x, "keine Daten", cx, y + h / 2 - 8); return; }
-  // Note + Position
-  x.fillStyle = isPot ? GOLD : "#ffffff"; x.font = '54px "Bebas Neue"'; x.fillText(p.avg.toFixed(1), X + 16, y + 10);
-  x.fillStyle = isPot ? GOLD : "#ff9a6b"; x.font = "800 13px Montserrat"; x.fillText(short, X + 18, y + 66);
-  const fl = await flagImg(p.club); if (fl) drawFit(x, fl, X + w - 62, y + 14, 46);
-  if (isPot) star(x, X + w - 39, y + 76, 9, GOLD);
+  // großes Team-Logo in der Mitte oben
+  const fl = await flagImg(p.club), L = 84;
+  if (fl) { x.shadowColor = isPot ? "rgba(242,201,76,.55)" : "rgba(255,90,31,.45)"; x.shadowBlur = 22; drawFit(x, fl, cx - L / 2, y + 14, L); x.shadowBlur = 0; }
+  else { x.fillStyle = "#1f222c"; x.beginPath(); x.arc(cx, y + 14 + L / 2, L / 2 - 6, 0, 7); x.fill(); x.fillStyle = MUTED; x.font = '40px "Bebas Neue"'; center(x, p.club[0].toUpperCase(), cx, y + 14 + L / 2 - 20); }
+  // Note oben links, Position darunter
+  x.fillStyle = isPot ? GOLD : "#ffffff"; x.font = '40px "Bebas Neue"'; x.fillText(p.avg.toFixed(1), X + 14, y + 10);
+  x.fillStyle = acc; x.font = "800 12px Montserrat"; x.fillText(short, X + 16, y + 52);
+  if (isPot) star(x, X + w - 24, y + 26, 11, GOLD);
   // Name & Verein
-  x.fillStyle = TEXT; fit(x, p.name, "700 {s}px Montserrat", 19, w - 24, 11); center(x, p.name, cx, y + 92);
-  x.fillStyle = MUTED; fit(x, p.club, "600 {s}px Montserrat", 13, w - 24, 9); center(x, p.club, cx, y + 118);
-  // Werte
-  x.fillStyle = "rgba(255,255,255,.07)"; rr(x, X + 10, y + h - 30, w - 20, 22, 11); x.fill();
+  x.fillStyle = "#ffffff"; fit(x, p.name, "700 {s}px Montserrat", 19, w - 24, 11); center(x, p.name, cx, y + 102);
+  x.fillStyle = MUTED; fit(x, p.club, "600 {s}px Montserrat", 12, w - 28, 9); center(x, p.club, cx, y + 127);
+  // Werte – schlicht, ohne Kasten
+  x.fillStyle = "rgba(255,255,255,.08)"; x.fillRect(X + 24, y + 149, w - 48, 1);
   x.fillStyle = "#ffd9c7"; x.font = "700 12px Montserrat";
-  center(x, `${p.games} Sp · ${p.goals} T · ${p.assists} V${p.main === "gk" || p.main === "def" ? ` · ${p.cs} ZN` : ""}`, cx, y + h - 26);
+  center(x, `${p.games} Sp · ${p.goals} T · ${p.assists} V${p.main === "gk" || p.main === "def" ? ` · ${p.cs} ZN` : ""}`, cx, y + 157);
 }
 
 export async function tottImage({ title, team, matches }) {
   fonts();
-  const W = 1200, H = 1560;
+  const W = 1200, H = 1680;
   const c = createCanvas(W, H), x = c.getContext("2d");
   x.textBaseline = "top";
-  let g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#07080c"); g.addColorStop(0.6, "#121520"); g.addColorStop(1, "#050507"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  let g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#07080c"); g.addColorStop(0.6, "#11131b"); g.addColorStop(1, "#050507"); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  // warmer Schein von oben, damit es lebendiger wirkt
+  const hg = x.createRadialGradient(W / 2, 0, 20, W / 2, 0, 700); hg.addColorStop(0, "rgba(255,90,31,.28)"); hg.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = hg; x.fillRect(0, 0, W, 700);
 
   // Kopf
   // Apex-Logo oben links
-  try { const lg = await loadImage(path.join(assetDir(), "apex-logo.png")); x.shadowColor = BLUE; x.shadowBlur = 18; x.drawImage(lg, 40, 30, 170, 170 * lg.height / lg.width); x.shadowBlur = 0; } catch {}
-  x.fillStyle = "#ffb08a"; x.font = "800 18px Montserrat"; const tw = spaced(x, "TEAM OF THE TOURNAMENT", W / 2, 34, 6);
-  star(x, W / 2 - tw / 2 - 24, 45, 9, GOLD); star(x, W / 2 + tw / 2 + 24, 45, 9, GOLD);
-  x.font = '80px "Bebas Neue"'; const tg = x.createLinearGradient(0, 64, 0, 140); tg.addColorStop(0, "#fce284"); tg.addColorStop(1, "#c08a1a");
-  x.fillStyle = tg; x.shadowColor = "rgba(0,0,0,.7)"; x.shadowBlur = 12; center(x, "TOTT", W / 2, 64); x.shadowBlur = 0;
-  x.fillStyle = TEXT; fit(x, title, "600 {s}px Montserrat", 20, W - 100); center(x, title, W / 2, 148);
-  x.fillStyle = MUTED; x.font = "600 15px Montserrat"; center(x, `3-4-1-2 · Ø-Note aus ${matches} Spielen mit EA-Daten · mind. ${team.minGames} ${team.minGames === 1 ? "Spiel" : "Spiele"}`, W / 2, 178);
+  // Apex-Logo groß in der Mitte, darunter Titel
+  try { const lg = await loadImage(path.join(assetDir(), "apex-logo.png")); const lw = 260, lh = lw * lg.height / lg.width; x.shadowColor = BLUE; x.shadowBlur = 30; x.drawImage(lg, W / 2 - lw / 2, 22, lw, lh); x.shadowBlur = 0; } catch {}
+  x.font = '76px "Bebas Neue"'; const tg = x.createLinearGradient(0, 200, 0, 270); tg.addColorStop(0, "#ffffff"); tg.addColorStop(1, "#ffb08a");
+  x.fillStyle = tg; x.shadowColor = "rgba(255,90,31,.6)"; x.shadowBlur = 22; center(x, "TEAM OF THE TOURNAMENT", W / 2, 196); x.shadowBlur = 0;
+  x.fillStyle = TEXT; fit(x, title.toUpperCase(), "700 {s}px Montserrat", 20, W - 100); center(x, title.toUpperCase(), W / 2, 274);
 
   // Spielfeld
-  const PX = 60, PY = 214, PW = W - 120, PH = 1080;
+  const PX = 50, PY = 316, PW = W - 100, PH = 1100;
   x.save(); rr(x, PX, PY, PW, PH, 22); x.clip();
-  for (let i = 0; i < 10; i++) { x.fillStyle = i % 2 ? "#14532d" : "#166534"; x.fillRect(PX, PY + (PH / 10) * i, PW, PH / 10 + 1); }
+  for (let i = 0; i < 10; i++) { x.fillStyle = i % 2 ? "#15602f" : "#18703a"; x.fillRect(PX, PY + (PH / 10) * i, PW, PH / 10 + 1); }
   const vg = x.createRadialGradient(W / 2, PY + PH / 2, 100, W / 2, PY + PH / 2, 760); vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(5,5,8,.7)"); x.fillStyle = vg; x.fillRect(PX, PY, PW, PH);
-  x.strokeStyle = "rgba(255,255,255,.35)"; x.lineWidth = 3;
+  x.strokeStyle = "rgba(255,255,255,.22)"; x.lineWidth = 3;
   x.strokeRect(PX + 30, PY + 30, PW - 60, PH - 60);
   x.beginPath(); x.moveTo(PX + 30, PY + PH / 2); x.lineTo(PX + PW - 30, PY + PH / 2); x.stroke();
   x.beginPath(); x.arc(W / 2, PY + PH / 2, 95, 0, Math.PI * 2); x.stroke();
   x.strokeRect(W / 2 - 200, PY + 30, 400, 150); x.strokeRect(W / 2 - 200, PY + PH - 180, 400, 150);
   x.strokeRect(W / 2 - 90, PY + 30, 180, 60); x.strokeRect(W / 2 - 90, PY + PH - 90, 180, 60);
   x.restore();
-  x.strokeStyle = BLUE; x.lineWidth = 3; rr(x, PX, PY, PW, PH, 22); x.stroke();
+  x.shadowColor = BLUE; x.shadowBlur = 20; x.strokeStyle = BLUE; x.lineWidth = 3; rr(x, PX, PY, PW, PH, 22); x.stroke(); x.shadowBlur = 0;
 
   // Spieler: Sturm oben, Tor unten
-  const rowsY = { fwd: PY + 40, cam: PY + 250, mid: PY + 465, def: PY + 680, gk: PY + 885 };
+  const rowsY = { fwd: PY + 30, cam: PY + 228, mid: PY + 426, def: PY + 646, gk: PY + 868 };
   const xs = { 1: [W / 2], 2: [W / 2 - 170, W / 2 + 170], 3: [W / 2 - 300, W / 2, W / 2 + 300], 4: [W / 2 - 405, W / 2 - 135, W / 2 + 135, W / 2 + 405] };
   const isPot = (p) => p && team.pot && p.name === team.pot.name && p.club === team.pot.club;
   for (const l of team.lines) {
@@ -128,22 +135,22 @@ export async function tottImage({ title, team, matches }) {
   }
 
   // Spieler des Turniers
-  const by = PY + PH + 30, bh = 170;
+  const by = PY + PH + 30, bh = 160;
   x.fillStyle = "rgba(242,201,76,.08)"; rr(x, PX, by, PW, bh, 18); x.fill();
   x.strokeStyle = GOLD; x.lineWidth = 2; rr(x, PX, by, PW, bh, 18); x.stroke();
   const p = team.pot;
   x.fillStyle = GOLD; x.font = "800 15px Montserrat"; const lw = spaced(x, "SPIELER DES TURNIERS", W / 2, by + 20, 5);
   star(x, W / 2 - lw / 2 - 20, by + 29, 8, GOLD); star(x, W / 2 + lw / 2 + 20, by + 29, 8, GOLD);
   if (p) {
-    const fl = await flagImg(p.club);
-    x.fillStyle = "#ffffff"; fit(x, p.name.toUpperCase(), '{s}px "Bebas Neue"', 64, PW - 260, 28);
-    const nw = x.measureText(p.name.toUpperCase()).width, fx = W / 2 - (nw + (fl ? 70 : 0)) / 2;
-    if (fl) drawFit(x, fl, fx, by + 52, 54);
-    x.fillText(p.name.toUpperCase(), fx + (fl ? 70 : 0), by + 46);
-    x.fillStyle = MUTED; x.font = "600 18px Montserrat";
-    center(x, `${p.club}  ·  Ø ${p.avg.toFixed(1)}  ·  ${p.games} Spiele  ·  ${p.goals} Tore  ·  ${p.assists} Vorlagen${p.mom ? `  ·  ${p.mom}× MOTM` : ""}`, W / 2, by + 124);
+    const fl = await flagImg(p.club), L = 96;
+    x.fillStyle = "#ffffff"; fit(x, p.name.toUpperCase(), '{s}px "Bebas Neue"', 66, PW - 300, 28);
+    const nw = x.measureText(p.name.toUpperCase()).width, fx = W / 2 - (nw + (fl ? L + 20 : 0)) / 2;
+    if (fl) { x.shadowColor = "rgba(242,201,76,.6)"; x.shadowBlur = 24; drawFit(x, fl, fx, by + 46, L); x.shadowBlur = 0; }
+    x.fillText(p.name.toUpperCase(), fx + (fl ? L + 20 : 0), by + 50);
+    x.fillStyle = MUTED; x.font = "600 17px Montserrat";
+    x.fillText(`${p.club}  ·  Ø ${p.avg.toFixed(1)}  ·  ${p.goals} T  ·  ${p.assists} V${p.mom ? `  ·  ${p.mom}× MOTM` : ""}`, fx + (fl ? L + 20 : 0), by + 116);
   }
   x.fillStyle = "#7d7f8c"; x.font = "600 13px Montserrat"; center(x, "Apex Arena · Daten: EA SPORTS FC Pro Clubs · T = Tore · V = Vorlagen · ZN = Zu-null-Spiele", W / 2, H - 34);
-  x.strokeStyle = BLUE; x.lineWidth = 2; x.strokeRect(10, 10, W - 20, H - 20);
+
   return c.toBuffer("image/png");
 }
